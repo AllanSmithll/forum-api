@@ -3,8 +3,10 @@ import {
   NotFoundException,
   StandardSchemaValidationPipe,
 } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants.js';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { AuthGuard } from '../auth/auth.guard.js';
 import { UserController } from './user.controller.js';
 import { UserService } from './user.service.js';
 
@@ -22,7 +24,10 @@ describe('UserController', () => {
     const module = await Test.createTestingModule({
       controllers: [UserController],
       providers: [{ provide: UserService, useValue: service }],
-    }).compile();
+    })
+      .overrideGuard(AuthGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     app = module.createNestApplication();
     app.useGlobalPipes(new StandardSchemaValidationPipe());
@@ -31,6 +36,10 @@ describe('UserController', () => {
 
   afterEach(async () => {
     await app.close();
+  });
+
+  it('protects every route with AuthGuard', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, UserController)).toEqual([AuthGuard]);
   });
 
   it('GET /user lists users', async () => {

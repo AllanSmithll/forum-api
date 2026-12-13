@@ -1,9 +1,7 @@
 import { z } from 'zod';
-import { MAX_PASSWORD_BYTES } from './password.js';
+import { MAX_PASSWORD_BYTES } from '../password.js';
 
-export const userIdSchema = z.coerce.number().int().positive();
-
-const passwordSchema = z
+export const passwordSchema = z
   .string()
   .min(8)
   .refine((p) => Buffer.byteLength(p, 'utf8') <= MAX_PASSWORD_BYTES, {
@@ -16,7 +14,4 @@ export const createUserSchema = z.object({
   name: z.string().trim().min(1).max(100).nullish(),
 });
 
-export const updateUserSchema = createUserSchema.partial();
-
 export type CreateUserDto = z.infer<typeof createUserSchema>;
-export type UpdateUserDto = z.infer<typeof updateUserSchema>;

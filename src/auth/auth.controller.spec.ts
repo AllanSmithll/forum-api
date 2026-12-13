@@ -1,22 +1,67 @@
 import {
   ConflictException,
+  Controller,
+  Get,
   INestApplication,
   StandardSchemaValidationPipe,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthenticationModule } from '@nestjs/authentication';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { hashPassword } from '../user/password.js';
+import { UserService } from '../user/user.service.js';
 import { AuthController } from './auth.controller.js';
+import { AuthGuard } from './auth.guard.js';
 import { AuthService } from './auth.service.js';
+import { JwtAuthProvider } from './jwt-auth.provider.js';
+
+@Controller('protected')
+@UseGuards(AuthGuard)
+class ProtectedController {
+  @Get()
+  get() {
+    return { ok: true };
+  }
+}
 
 describe('AuthController', () => {
   let app: INestApplication;
-  const authService = { signup: vi.fn() };
+  let passwordHash: string;
+  const user = { id: 1, email: 'a@b.com', name: 'Ann' };
+  const userService = {
+    createUser: vi.fn(),
+    findCredentials: vi.fn(),
+    findUserOrNull: vi.fn(),
+  };
+
+  beforeAll(async () => {
+    passwordHash = await hashPassword('password1');
+  });
 
   beforeEach(async () => {
     vi.resetAllMocks();
+    userService.findCredentials.mockImplementation(async (email: string) =>
+      email.toLowerCase() === user.email ? { id: user.id, password: passwordHash } : null,
+    );
+    userService.findUserOrNull.mockImplementation(async (id: number) =>
+      id === user.id ? user : null,
+    );
+
     const module = await Test.createTestingModule({
-      controllers: [AuthController],
-      providers: [{ provide: AuthService, useValue: authService }],
+      imports: [
+        AuthenticationModule.forRoot({
+          globalGuard: false,
+          accessToken: { key: 'test-secret-'.padEnd(32, 'x'), ttl: '15m' },
+          refreshToken: false,
+        }),
+      ],
+      controllers: [AuthController, ProtectedController],
+      providers: [
+        AuthService,
+        JwtAuthProvider,
+        { provide: UserService, useValue: userService },
+      ],
     }).compile();
 
     app = module.createNestApplication();
@@ -28,47 +73,118 @@ describe('AuthController', () => {
     await app.close();
   });
 
-  it('POST /auth/signup creates a user', async () => {
-    authService.signup.mockResolvedValue({ id: 1, email: 'a@b.com' });
-    const body = { email: 'a@b.com', password: 'password1', name: 'Ann' };
+  const signin = (body: object) =>
+    request(app.getHttpServer()).post('/auth/signin').send(body);
 
-    await request(app.getHttpServer())
-      .post('/auth/signup')
-      .send(body)
-      .expect(201, { id: 1, email: 'a@b.com' });
-    expect(authService.signup).toHaveBeenCalledWith(body);
+  async function token() {
+    const res = await signin({ email: 'a@b.com', password: 'password1' }).expect(200);
+    return res.body.accessToken as string;
+  }
+
+  describe('POST /auth/signup', () => {
+    it('is public and creates a user', async () => {
+      userService.createUser.mockResolvedValue({ id: 2, email: 'n@b.com' });
+      const body = { email: 'n@b.com', password: 'password1', name: 'Ann' };
+
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send(body)
+        .expect(201, { id: 2, email: 'n@b.com' });
+      expect(userService.createUser).toHaveBeenCalledWith(body);
+    });
+
+    it('accepts a 72-byte password', async () => {
+      userService.createUser.mockResolvedValue({ id: 2 });
+
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ email: 'n@b.com', password: 'a'.repeat(72) })
+        .expect(201);
+    });
+
+    it('returns 409 when the email is taken', async () => {
+      userService.createUser.mockRejectedValue(new ConflictException());
+
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ email: 'a@b.com', password: 'password1' })
+        .expect(409);
+    });
+
+    it.each([
+      ['missing email', { password: 'password1' }],
+      ['invalid email', { email: 'nope', password: 'password1' }],
+      ['short password', { email: 'a@b.com', password: 'short' }],
+      ['password over 72 bytes', { email: 'a@b.com', password: 'a'.repeat(73) }],
+      ['multibyte password over 72 bytes', { email: 'a@b.com', password: 'é'.repeat(37) }],
+      ['empty name', { email: 'a@b.com', password: 'password1', name: '  ' }],
+    ])('rejects %s with 400', async (_, body) => {
+      await request(app.getHttpServer()).post('/auth/signup').send(body).expect(400);
+      expect(userService.createUser).not.toHaveBeenCalled();
+    });
   });
 
-  it('POST /auth/signup accepts a 72-byte password', async () => {
-    authService.signup.mockResolvedValue({ id: 1 });
+  describe('POST /auth/signin', () => {
+    it('is public and returns a 15-minute access token', async () => {
+      const res = await signin({ email: 'A@B.com', password: 'password1' }).expect(200);
 
-    await request(app.getHttpServer())
-      .post('/auth/signup')
-      .send({ email: 'a@b.com', password: 'a'.repeat(72) })
-      .expect(201);
+      expect(res.body).toEqual({ accessToken: expect.any(String), expiresIn: 900 });
+      expect(res.body).not.toHaveProperty('refreshToken');
+    });
+
+    it.each([
+      ['a wrong password', { email: 'a@b.com', password: 'wrong' }],
+      ['an unknown email', { email: 'ghost@b.com', password: 'password1' }],
+    ])('returns the same 401 for %s', async (_, body) => {
+      const res = await signin(body).expect(401);
+
+      expect(res.body.message).toBe('Invalid email or password');
+    });
+
+    it.each([
+      ['missing password', { email: 'a@b.com' }],
+      ['empty password', { email: 'a@b.com', password: '' }],
+      ['invalid email', { email: 'nope', password: 'password1' }],
+    ])('rejects %s with 400', async (_, body) => {
+      await signin(body).expect(400);
+    });
   });
 
-  it('POST /auth/signup returns 409 when the email is taken', async () => {
-    authService.signup.mockRejectedValue(new ConflictException());
+  describe('protected routes', () => {
+    it('GET /auth/me returns the signed-in user', async () => {
+      await request(app.getHttpServer())
+        .get('/auth/me')
+        .set('Authorization', `Bearer ${await token()}`)
+        .expect(200, user);
+    });
 
-    await request(app.getHttpServer())
-      .post('/auth/signup')
-      .send({ email: 'a@b.com', password: 'password1' })
-      .expect(409);
-  });
+    it('rejects a request without a token', async () => {
+      await request(app.getHttpServer()).get('/auth/me').expect(401);
+      await request(app.getHttpServer()).get('/protected').expect(401);
+    });
 
-  it.each([
-    ['missing email', { password: 'password1' }],
-    ['invalid email', { email: 'nope', password: 'password1' }],
-    ['short password', { email: 'a@b.com', password: 'short' }],
-    ['password over 72 bytes', { email: 'a@b.com', password: 'a'.repeat(73) }],
-    ['multibyte password over 72 bytes', { email: 'a@b.com', password: 'é'.repeat(37) }],
-    ['empty name', { email: 'a@b.com', password: 'password1', name: '  ' }],
-  ])('POST /auth/signup rejects %s with 400', async (_, body) => {
-    await request(app.getHttpServer())
-      .post('/auth/signup')
-      .send(body)
-      .expect(400);
-    expect(authService.signup).not.toHaveBeenCalled();
+    it('rejects a malformed token', async () => {
+      await request(app.getHttpServer())
+        .get('/protected')
+        .set('Authorization', 'Bearer abc.def.ghi')
+        .expect(401);
+    });
+
+    it('rejects the token of a user that no longer exists', async () => {
+      const t = await token();
+      userService.findUserOrNull.mockResolvedValue(null);
+
+      await request(app.getHttpServer())
+        .get('/protected')
+        .set('Authorization', `Bearer ${t}`)
+        .expect(401);
+    });
+
+    it('lets a guarded route through with a valid token', async () => {
+      await request(app.getHttpServer())
+        .get('/protected')
+        .set('Authorization', `Bearer ${await token()}`)
+        .expect(200, { ok: true });
+    });
   });
 });

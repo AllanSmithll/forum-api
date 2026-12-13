@@ -4,7 +4,6 @@ import { PrismaService } from '../database/prisma.service.js';
 import { verifyPassword } from './password.js';
 import { UserService } from './user.service.js';
 
-/** A collection mock: `where(...).select(...)` ends in first/update/delete; `select(...)` ends in create. */
 function createCollectionMock() {
   const first = vi.fn().mockResolvedValue(null);
   const update = vi.fn();
@@ -52,6 +51,18 @@ describe('UserService', () => {
 
     it('throws NotFoundException when the user does not exist', async () => {
       await expect(service.findUser(99)).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('findCredentials', () => {
+    it('looks the user up by normalized email and selects the password hash', async () => {
+      User.first.mockResolvedValue({ id: 1, password: 'hash' });
+
+      await expect(service.findCredentials(' A@B.com ')).resolves.toEqual({
+        id: 1,
+        password: 'hash',
+      });
+      expect(User.collection.where).toHaveBeenCalledWith({ email: 'a@b.com' });
     });
   });
 

@@ -7,15 +7,15 @@ import {
   HttpStatus,
   Param,
   Patch,
+  UseGuards,
 } from '@nestjs/common';
-import {
-  updateUserSchema,
-  userIdSchema,
-  type UpdateUserDto,
-} from './user.schemas.js';
+import { AuthGuard } from '../auth/auth.guard.js';
+import { updateUserSchema, type UpdateUserDto } from './dto/update-user.dto.js';
+import { userIdSchema } from './dto/user-id.dto.js';
 import { UserService } from './user.service.js';
 
 @Controller('user')
+@UseGuards(AuthGuard)
 export class UserController {
   constructor(private readonly userService: UserService) {}
 

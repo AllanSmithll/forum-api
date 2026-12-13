@@ -4,23 +4,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
+import type { CreateUserDto } from './dto/create-user.dto.js';
+import type { UpdateUserDto } from './dto/update-user.dto.js';
+import { USER_FIELDS, type User } from './entities/user.entity.js';
 import { hashPassword } from './password.js';
-
-export interface CreateUserInput {
-  email: string;
-  password: string;
-  name?: string | null;
-}
-
-export type UpdateUserInput = Partial<CreateUserInput>;
-
-const PUBLIC_FIELDS = [
-  'id',
-  'email',
-  'name',
-  'createdAt',
-  'updatedAt',
-] as const;
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
@@ -30,34 +17,44 @@ function normalizeEmail(email: string) {
 export class UserService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async listUsers() {
-    return this.prisma.orm.User.select(...PUBLIC_FIELDS)
+  async listUsers(): Promise<User[]> {
+    return this.prisma.orm.User.select(...USER_FIELDS)
       .orderBy((u) => u.id.asc())
       .all();
   }
 
-  async findUser(id: number) {
-    const user = await this.prisma.orm.User.where({ id })
-      .select(...PUBLIC_FIELDS)
-      .first();
+  async findUser(id: number): Promise<User> {
+    const user = await this.findUserOrNull(id);
     if (!user) {
       throw new NotFoundException(`User ${id} not found`);
     }
     return user;
   }
 
-  async createUser(input: CreateUserInput) {
+  async findUserOrNull(id: number): Promise<User | null> {
+    return this.prisma.orm.User.where({ id }).select(...USER_FIELDS).first();
+  }
+
+  async findCredentials(
+    email: string,
+  ): Promise<{ id: number; password: string } | null> {
+    return this.prisma.orm.User.where({ email: normalizeEmail(email) })
+      .select('id', 'password')
+      .first();
+  }
+
+  async createUser(input: CreateUserDto): Promise<User> {
     const email = normalizeEmail(input.email);
     await this.assertEmailAvailable(email);
 
-    return this.prisma.orm.User.select(...PUBLIC_FIELDS).create({
+    return this.prisma.orm.User.select(...USER_FIELDS).create({
       email,
       name: input.name ?? null,
       password: await hashPassword(input.password),
     });
   }
 
-  async updateUser(id: number, input: UpdateUserInput) {
+  async updateUser(id: number, input: UpdateUserDto): Promise<User> {
     const data: { email?: string; name?: string | null; password?: string } =
       {};
 
@@ -74,11 +71,9 @@ export class UserService {
 
     const updated =
       Object.keys(data).length === 0
-        ? await this.prisma.orm.User.where({ id })
-            .select(...PUBLIC_FIELDS)
-            .first()
+        ? await this.findUserOrNull(id)
         : await this.prisma.orm.User.where({ id })
-            .select(...PUBLIC_FIELDS)
+            .select(...USER_FIELDS)
             .update(data);
 
     if (!updated) {
