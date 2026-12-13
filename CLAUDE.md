@@ -40,9 +40,18 @@ The data layer is **Prisma 8** (`@prisma/orm-sqlite`), with SQLite. It has no `s
 
 ## Validation
 
-Request validation uses Zod 4 through Nest's `StandardSchemaValidationPipe`, registered globally in `main.ts` (tests that boot an app must register it too). Pass schemas as `@Body({ schema })` / `@Param('id', { schema })`; the handler receives the parsed output, so `z.coerce.number()` turns route ids into numbers. Failures return 400.
+Request validation uses Zod 4 through Nest's `StandardSchemaValidationPipe`, registered globally by `configureApp` in `src/app.setup.ts` (called by `main.ts` and the e2e test; unit specs that boot an app register the pipe themselves). Pass schemas as `@Body({ schema })` / `@Param('id', { schema })`; the handler receives the parsed output. Failures return 400.
 
-Input transformation belongs in the schemas, so the pipe applies it before the handler: `.trim()` on text, `z.coerce.number()` on ids, and `emailSchema` (`src/user/dto/email.dto.ts`: trim + lowercase, then `.pipe(z.email())`) for every email field. In Zod 4, normalize before validating: `z.email().trim()` rejects `" a@b.com"`. Services receive already-normalized values and don't normalize again. Never trim passwords.
+Input transformation belongs in the schemas, so the pipe applies it before the handler. Services receive already-normalized values and don't normalize again. Never trim passwords. In Zod 4, normalize before validating: `z.email().trim()` rejects `" a@b.com"`.
+
+Schemas used by more than one module live in `src/common/schemas/`; a schema used by one module stays in its `dto/`:
+
+- `idSchema`: every route id. Accepts only digits without a leading zero (`"1"`, `"42"`), up to `Number.MAX_SAFE_INTEGER`, and outputs a number. `" 1"`, `"01"`, `"1e3"` and `"0x10"` are 400.
+- `emailSchema`: trim + lowercase, at most 254 chars, then `.pipe(z.email())`. Use it for every email field.
+- `textSchema(max)`: trimmed, non-empty, at most `max` chars (name 100, title 200, body 10 000).
+- `hasAnyField` / `atLeastOneField`: the refine every update schema adds after `.partial()`, so `PATCH` with `{}` is 400.
+
+Body schemas are `z.strictObject`: an unknown field is 400 (`Unrecognized key`), not silently dropped. Update schemas are `createXSchema.partial().refine(hasAnyField, atLeastOneField)` and keep that strictness. Passwords use `src/user/dto/password.dto.ts`: `passwordSchema` (signup and update, 8 chars to 72 bytes) and `signinPasswordSchema` (non-empty, at most 72 bytes).
 
 ## DTOs and entities
 
@@ -74,9 +83,12 @@ Reads that return an author use SQL joins through the query builder (`prisma.sql
 
 - The `User.password` column stores a bcrypt hash (`bcrypt`, 12 rounds) from `src/user/password.ts`. Use `hashPassword` when writing and `verifyPassword` for login. bcrypt ignores bytes past 72, so the password schema rejects passwords over 72 UTF-8 bytes; keep that limit.
 - Never return the password. `UserService` selects `USER_FIELDS` on every read and write, and `user.entity.spec.ts` asserts the `User` type has no `password`.
+- `PATCH` and `DELETE /user/:id` only act on the signed-in user: `UserController` compares `@CurrentUser().id` with the route id and returns 403 otherwise. `GET /user` and `GET /user/:id` are open to any signed-in user.
 - Emails are trimmed and lowercased by `emailSchema` in the DTOs (signup, signin, `PATCH /user/:id`), not in `UserService`. Duplicates raise `ConflictException`.
 - `deleteUser` refuses (409) when the user has questions or answers, instead of cascading.
 
 ## Tests
 
 Unit tests for services mock `PrismaService` with `{ provide: PrismaService, useValue: ... }` and chainable `vi.fn()` collections (see `user.service.spec.ts`). `prisma.service.spec.ts` runs the real client against `DATABASE_URL=':memory:'`.
+
+Controller specs check validation over HTTP and call the controller method directly for anything that reads `@CurrentUser()`: with the guard overridden there is no signed-in user. `test/app.e2e-spec.ts` boots the whole `AppModule` with `configureApp`, `DATABASE_URL=':memory:'` (no tables) and a test `JWT_SECRET`. It checks wiring that needs no data: every protected route returns 401 without a token, public routes validate their body, and unknown routes are 404. Add a new protected route to its list.

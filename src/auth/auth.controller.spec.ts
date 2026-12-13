@@ -132,6 +132,9 @@ describe('AuthController', () => {
       ['password over 72 bytes', { email: 'a@b.com', password: 'a'.repeat(73) }],
       ['multibyte password over 72 bytes', { email: 'a@b.com', password: 'é'.repeat(37) }],
       ['empty name', { email: 'a@b.com', password: 'password1', name: '  ' }],
+      ['name over 100 chars', { email: 'a@b.com', password: 'password1', name: 'a'.repeat(101) }],
+      ['email over 254 chars', { email: `${'a'.repeat(250)}@b.com`, password: 'password1' }],
+      ['an unknown field', { email: 'a@b.com', password: 'password1', role: 'admin' }],
     ])('rejects %s with 400', async (_, body) => {
       await request(app.getHttpServer()).post('/auth/signup').send(body).expect(400);
       expect(userService.createUser).not.toHaveBeenCalled();
@@ -165,8 +168,11 @@ describe('AuthController', () => {
       ['missing password', { email: 'a@b.com' }],
       ['empty password', { email: 'a@b.com', password: '' }],
       ['invalid email', { email: 'nope', password: 'password1' }],
+      ['password over 72 bytes', { email: 'a@b.com', password: 'a'.repeat(73) }],
+      ['an unknown field', { email: 'a@b.com', password: 'password1', remember: true }],
     ])('rejects %s with 400', async (_, body) => {
       await signin(body).expect(400);
+      expect(userService.findCredentials).not.toHaveBeenCalled();
     });
   });
 

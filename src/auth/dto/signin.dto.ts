@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { emailSchema } from '../../user/dto/email.dto.js';
+import { emailSchema } from '../../common/schemas/email.schema.js';
+import { signinPasswordSchema } from '../../user/dto/password.dto.js';
 
-export const signinSchema = z.object({
+export const signinSchema = z.strictObject({
   email: emailSchema,
-  password: z.string().min(1),
+  password: signinPasswordSchema,
 });
 
 export type SigninDto = z.infer<typeof signinSchema>;

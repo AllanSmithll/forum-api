@@ -67,9 +67,19 @@ describe('AnswersController', () => {
     ['missing body', {}],
     ['blank body', { body: '   ' }],
     ['body over 10000 chars', { body: 'a'.repeat(10_001) }],
+    ['an unknown field', { body: 'B', questionId: 9 }],
   ])('POST /questions/:questionId/answers rejects %s with 400', async (_, body) => {
     await request(app.getHttpServer()).post('/questions/5/answers').send(body).expect(400);
     expect(service.createAnswer).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an empty body', {}],
+    ['a blank body', { body: ' ' }],
+    ['an unknown field', { body: 'B', userId: 2 }],
+  ])('PATCH /answers/:id rejects %s with 400', async (_, body) => {
+    await request(app.getHttpServer()).patch('/answers/9').send(body).expect(400);
+    expect(service.updateAnswer).not.toHaveBeenCalled();
   });
 
   it('create uses the question id and the signed-in user as author', async () => {

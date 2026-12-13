@@ -66,17 +66,30 @@ describe('QuestionsController', () => {
     ['blank title', { title: '   ', body: 'B' }],
     ['missing body', { title: 'T' }],
     ['title over 200 chars', { title: 'a'.repeat(201), body: 'B' }],
+    ['an unknown field', { title: 'T', body: 'B', userId: 2 }],
+    ['an array', [{ title: 'T', body: 'B' }]],
   ])('POST /questions rejects %s with 400', async (_, body) => {
     await request(app.getHttpServer()).post('/questions').send(body).expect(400);
     expect(service.createQuestion).not.toHaveBeenCalled();
   });
 
-  it('PATCH /questions/:id validates the fields it gets', async () => {
+  it.each([
+    ['an empty title', { title: '' }],
+    ['an empty body', {}],
+    ['a null title', { title: null }],
+    ['an unknown field', { title: 'T', userId: 2 }],
+  ])('PATCH /questions/:id rejects %s with 400', async (_, body) => {
     await request(app.getHttpServer())
       .patch('/questions/2')
-      .send({ title: '' })
+      .send(body)
       .expect(400);
     expect(service.updateQuestion).not.toHaveBeenCalled();
+  });
+
+  it('rejects an id with spaces or leading zeros with 400', async () => {
+    await request(app.getHttpServer()).get('/questions/%201').expect(400);
+    await request(app.getHttpServer()).get('/questions/01').expect(400);
+    expect(service.getQuestion).not.toHaveBeenCalled();
   });
 
   it('create uses the signed-in user as author', async () => {

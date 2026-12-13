@@ -1,18 +1,12 @@
 import { z } from 'zod';
-import { MAX_PASSWORD_BYTES } from '../password.js';
-import { emailSchema } from './email.dto.js';
+import { emailSchema } from '../../common/schemas/email.schema.js';
+import { textSchema } from '../../common/schemas/text.schema.js';
+import { passwordSchema } from './password.dto.js';
 
-export const passwordSchema = z
-  .string()
-  .min(8)
-  .refine((p) => Buffer.byteLength(p, 'utf8') <= MAX_PASSWORD_BYTES, {
-    message: `Too big: expected password to have <=${MAX_PASSWORD_BYTES} bytes`,
-  });
-
-export const createUserSchema = z.object({
+export const createUserSchema = z.strictObject({
   email: emailSchema,
   password: passwordSchema,
-  name: z.string().trim().min(1).max(100).nullish(),
+  name: textSchema(100).nullish(),
 });
 
 export type CreateUserDto = z.infer<typeof createUserSchema>;

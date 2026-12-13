@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -9,9 +10,11 @@ import {
   Patch,
   UseGuards,
 } from '@nestjs/common';
+import { CurrentUser } from '@nestjs/authentication';
 import { AuthGuard } from '../auth/auth.guard.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { idSchema } from '../common/schemas/id.schema.js';
 import { updateUserSchema, type UpdateUserDto } from './dto/update-user.dto.js';
-import { userIdSchema } from './dto/user-id.dto.js';
 import { UserService } from './user.service.js';
 
 @Controller('user')
@@ -25,21 +28,33 @@ export class UserController {
   }
 
   @Get(':id')
-  findOne(@Param('id', { schema: userIdSchema }) id: number) {
+  findOne(@Param('id', { schema: idSchema }) id: number) {
     return this.userService.findUser(id);
   }
 
   @Patch(':id')
   update(
-    @Param('id', { schema: userIdSchema }) id: number,
+    @CurrentUser() user: AuthUser,
+    @Param('id', { schema: idSchema }) id: number,
     @Body({ schema: updateUserSchema }) body: UpdateUserDto,
   ) {
+    assertSelf(user, id);
     return this.userService.updateUser(id, body);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id', { schema: userIdSchema }) id: number) {
+  remove(
+    @CurrentUser() user: AuthUser,
+    @Param('id', { schema: idSchema }) id: number,
+  ) {
+    assertSelf(user, id);
     return this.userService.deleteUser(id);
+  }
+}
+
+function assertSelf(user: AuthUser, id: number) {
+  if (user.id !== id) {
+    throw new ForbiddenException('You can only change your own account');
   }
 }
