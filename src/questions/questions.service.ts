@@ -4,22 +4,35 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { AnswersService } from '../answers/answers.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { CreateQuestionDto } from './dto/create-question.dto.js';
 import type { UpdateQuestionDto } from './dto/update-question.dto.js';
 import {
   QUESTION_FIELDS,
   type Question,
+  type QuestionDetails,
+  type QuestionWithAuthor,
 } from './entities/question.entity.js';
 
 @Injectable()
 export class QuestionsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly answersService: AnswersService,
+  ) {}
 
-  async listQuestions(): Promise<Question[]> {
-    return this.prisma.orm.Questions.select(...QUESTION_FIELDS)
-      .orderBy((q) => q.id.desc())
-      .all();
+  async listQuestions(): Promise<QuestionWithAuthor[]> {
+    return this.selectWithAuthor();
+  }
+
+  async getQuestion(id: number): Promise<QuestionDetails> {
+    const [question] = await this.selectWithAuthor(id);
+    if (!question) {
+      throw new NotFoundException(`Question ${id} not found`);
+    }
+    const answers = await this.answersService.findByQuestion(id);
+    return { ...question, answers };
   }
 
   async findQuestion(id: number): Promise<Question> {
@@ -84,6 +97,34 @@ export class QuestionsService {
     if (!deleted) {
       throw new NotFoundException(`Question ${id} not found`);
     }
+  }
+
+  private async selectWithAuthor(id?: number): Promise<QuestionWithAuthor[]> {
+    const { sql } = this.prisma;
+    const joined = sql.Questions.innerJoin(sql.User, (f, fns) =>
+      fns.eq(f.Questions.userId, f.User.id),
+    ).select((f) => ({
+      id: f.Questions.id,
+      title: f.Questions.title,
+      body: f.Questions.body,
+      userId: f.Questions.userId,
+      createdAt: f.Questions.createdAt,
+      updatedAt: f.Questions.updatedAt,
+      authorName: f.User.name,
+    }));
+    const filtered =
+      id === undefined
+        ? joined
+        : joined.where((f, fns) => fns.eq(f.Questions.id, id));
+    const plan = filtered
+      .orderBy((f) => f.Questions.id, { direction: 'desc' })
+      .build();
+
+    const rows = await this.prisma.query(plan).toArray();
+    return rows.map(({ authorName, ...question }) => ({
+      ...question,
+      author: { id: question.userId, name: authorName },
+    }));
   }
 
   private assertAuthor(authorId: number, userId: number) {

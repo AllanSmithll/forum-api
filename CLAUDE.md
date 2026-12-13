@@ -53,7 +53,18 @@ Each module has `dto/` and `entities/` folders. DTOs are not classes: each `dto/
 - Access tokens: HS256, signed with `JWT_SECRET` (≥32 bytes; the app refuses to start without it), 15-minute `ttl`. Refresh tokens are off (`refreshToken: false`, and `refreshTokens: false` in the `AuthenticationTypes` augmentation in `src/auth/auth.types.ts`), so no token store is needed. Turning them on needs a `RefreshTokenStore` backed by a new model.
 - `AuthService.signin` checks the password with our bcrypt `verifyPassword`, not the package's scrypt `PasswordHasher`. It compares against `DUMMY_PASSWORD_HASH` when the email is unknown, and returns the same 401 either way. On success it calls `TokenService.issue(String(user.id))`.
 - `JwtAuthProvider` (a `JwtBearerProvider`) turns the token's `sub` back into a user via `UserService.findUserOrNull`. A deleted user's token is rejected.
+- The verified JWT payload is the request's session: read it with `@JwtPayload()` (`src/auth/decorators/jwt-payload.decorator.ts`, wraps the package's `@CurrentSession()`), typed `TokenPayload` (`sub` as a string, `iat`, `exp`, `jti`, `amr`) through `session` in the `AuthenticationTypes` augmentation. Don't decode the `Authorization` header by hand.
 - Specs that boot a controller without `AuthenticationModule` have no guard. `auth.controller.spec.ts` boots the real module with a test key, to cover the guard.
+
+## Forum resources
+
+`questions` and `answers` follow the user module's layout. The author is always `@CurrentUser().id`, never a body field. Only the author may `PATCH`/`DELETE` (403 otherwise). Answers are nested for list/create (`/questions/:questionId/answers`, 404 if the question is missing) and flat for the rest (`/answers/:id`). A question with answers cannot be deleted (409).
+
+Reads that return an author use SQL joins through the query builder (`prisma.sql` + `prisma.query(plan).toArray()`), in each service's private `selectWithAuthor`: `Questions INNER JOIN User` and `Answers INNER JOIN User`, mapped to `{ ...row, author: { id, name } }` (`QuestionWithAuthor`, `AnswerWithAuthor`, `QuestionDetails` in the entities). `GET /questions/:id` adds the question's answers via `AnswersService.findByQuestion`, so `QuestionsModule` imports `AnswersModule`. Authorization checks still read the plain row with the ORM (`findQuestion`, `findAnswer`).
+
+- **SQLite only.** Use only joins and SQL that SQLite runs (`innerJoin`, `outerLeftJoin`). No Postgres-only builder features: `lateralJoin`, `outerFullJoin`, `distinctOn`, row locks, list parameters, `ILIKE`.
+- In the builder, `.select(...)` comes right after the joins and before `.where(...)`; `where` does not exist on a joined table until something is selected.
+- Specs mock the builder chain with `createSqlMock()` (`src/database/testing/sql-builder.mock.ts`): it records the chained method names and lets the test set the rows `query` returns.
 
 ## User conventions
 

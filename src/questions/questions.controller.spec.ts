@@ -13,7 +13,7 @@ describe('QuestionsController', () => {
   const user = { id: 1, email: 'a@b.com', name: null } as AuthUser;
   const service = {
     listQuestions: vi.fn(),
-    findQuestion: vi.fn(),
+    getQuestion: vi.fn(),
     createQuestion: vi.fn(),
     updateQuestion: vi.fn(),
     deleteQuestion: vi.fn(),
@@ -50,15 +50,15 @@ describe('QuestionsController', () => {
   });
 
   it('GET /questions/:id passes a numeric id', async () => {
-    service.findQuestion.mockResolvedValue({ id: 3 });
+    service.getQuestion.mockResolvedValue({ id: 3 });
 
     await request(app.getHttpServer()).get('/questions/3').expect(200, { id: 3 });
-    expect(service.findQuestion).toHaveBeenCalledWith(3);
+    expect(service.getQuestion).toHaveBeenCalledWith(3);
   });
 
   it('rejects an invalid id with 400', async () => {
     await request(app.getHttpServer()).get('/questions/abc').expect(400);
-    expect(service.findQuestion).not.toHaveBeenCalled();
+    expect(service.getQuestion).not.toHaveBeenCalled();
   });
 
   it.each([

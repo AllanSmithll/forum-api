@@ -36,7 +36,7 @@ export class QuestionsController {
 
   @Get(':id')
   findOne(@Param('id', { schema: questionIdSchema }) id: number) {
-    return this.questionsService.findQuestion(id);
+    return this.questionsService.getQuestion(id);
   }
 
   @Post()

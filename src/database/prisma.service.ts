@@ -27,6 +27,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   transaction: PrismaClient['transaction'] = (fn, options) =>
     this.client.transaction(fn, options);
 
+  get query(): PrismaClient['query'] {
+    return this.client.query.bind(this.client);
+  }
+
   async onModuleInit() {
     await this.client.connect();
   }

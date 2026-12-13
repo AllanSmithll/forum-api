@@ -158,6 +158,26 @@ describe('AuthController', () => {
         .expect(200, user);
     });
 
+    it('GET /auth/payload returns the verified JWT payload', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/auth/payload')
+        .set('Authorization', `Bearer ${await token()}`)
+        .expect(200);
+
+      expect(res.body).toEqual({
+        sub: '1',
+        amr: ['pwd'],
+        jti: expect.any(String),
+        iat: expect.any(Number),
+        exp: expect.any(Number),
+      });
+      expect(res.body.exp - res.body.iat).toBe(900);
+    });
+
+    it('GET /auth/payload requires a token', async () => {
+      await request(app.getHttpServer()).get('/auth/payload').expect(401);
+    });
+
     it('rejects a request without a token', async () => {
       await request(app.getHttpServer()).get('/auth/me').expect(401);
       await request(app.getHttpServer()).get('/protected').expect(401);
