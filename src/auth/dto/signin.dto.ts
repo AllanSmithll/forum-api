@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { emailSchema } from '../../user/dto/email.dto.js';
 
 export const signinSchema = z.object({
-  email: z.email(),
+  email: emailSchema,
   password: z.string().min(1),
 });
 

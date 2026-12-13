@@ -55,10 +55,10 @@ describe('UserService', () => {
   });
 
   describe('findCredentials', () => {
-    it('looks the user up by normalized email and selects the password hash', async () => {
+    it('looks the user up by email and selects the password hash', async () => {
       User.first.mockResolvedValue({ id: 1, password: 'hash' });
 
-      await expect(service.findCredentials(' A@B.com ')).resolves.toEqual({
+      await expect(service.findCredentials('a@b.com')).resolves.toEqual({
         id: 1,
         password: 'hash',
       });
@@ -67,7 +67,7 @@ describe('UserService', () => {
   });
 
   describe('createUser', () => {
-    it('creates the user with a normalized email and a hashed password', async () => {
+    it('creates the user with a hashed password', async () => {
       User.create.mockImplementation(async (data: { email: string }) => ({
         id: 1,
         email: data.email,
@@ -75,7 +75,7 @@ describe('UserService', () => {
       }));
 
       const user = await service.createUser({
-        email: '  Alice@Example.com ',
+        email: 'alice@example.com',
         password: 'secret123',
         name: 'Alice',
       });
@@ -123,11 +123,11 @@ describe('UserService', () => {
   });
 
   describe('updateUser', () => {
-    it('updates only the given fields, normalizing email and hashing password', async () => {
+    it('updates only the given fields, hashing the password', async () => {
       User.update.mockResolvedValue({ id: 1, email: 'new@b.com' });
 
       const user = await service.updateUser(1, {
-        email: ' New@B.com ',
+        email: 'new@b.com',
         password: 'newpass',
       });
 

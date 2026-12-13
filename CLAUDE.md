@@ -42,6 +42,8 @@ The data layer is **Prisma 8** (`@prisma/orm-sqlite`), with SQLite. It has no `s
 
 Request validation uses Zod 4 through Nest's `StandardSchemaValidationPipe`, registered globally in `main.ts` (tests that boot an app must register it too). Pass schemas as `@Body({ schema })` / `@Param('id', { schema })`; the handler receives the parsed output, so `z.coerce.number()` turns route ids into numbers. Failures return 400.
 
+Input transformation belongs in the schemas, so the pipe applies it before the handler: `.trim()` on text, `z.coerce.number()` on ids, and `emailSchema` (`src/user/dto/email.dto.ts`: trim + lowercase, then `.pipe(z.email())`) for every email field. In Zod 4, normalize before validating: `z.email().trim()` rejects `" a@b.com"`. Services receive already-normalized values and don't normalize again. Never trim passwords.
+
 ## DTOs and entities
 
 Each module has `dto/` and `entities/` folders. DTOs are not classes: each `dto/*.dto.ts` exports a Zod schema plus its inferred type (`createUserSchema` / `CreateUserDto`). Entities are not ORM classes either: `entities/*.entity.ts` exports the list of fields routes may return (`USER_FIELDS`, `QUESTION_FIELDS`) and a type derived from the Prisma model (`Pick<Models.User, ...>`). Services select with those field lists and declare return types with the entity types. Don't add classes that redefine the model; `contract.prisma` is the source of truth.
@@ -72,7 +74,7 @@ Reads that return an author use SQL joins through the query builder (`prisma.sql
 
 - The `User.password` column stores a bcrypt hash (`bcrypt`, 12 rounds) from `src/user/password.ts`. Use `hashPassword` when writing and `verifyPassword` for login. bcrypt ignores bytes past 72, so the password schema rejects passwords over 72 UTF-8 bytes; keep that limit.
 - Never return the password. `UserService` selects `USER_FIELDS` on every read and write, and `user.entity.spec.ts` asserts the `User` type has no `password`.
-- Emails are trimmed and lowercased before every lookup or write. Duplicates raise `ConflictException`.
+- Emails are trimmed and lowercased by `emailSchema` in the DTOs (signup, signin, `PATCH /user/:id`), not in `UserService`. Duplicates raise `ConflictException`.
 - `deleteUser` refuses (409) when the user has questions or answers, instead of cascading.
 
 ## Tests

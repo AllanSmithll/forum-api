@@ -83,6 +83,16 @@ describe('UserController', () => {
     expect(service.updateUser).toHaveBeenCalledWith(2, { name: 'New' });
   });
 
+  it('PATCH /user/:id normalizes the email', async () => {
+    service.updateUser.mockResolvedValue({ id: 2 });
+
+    await request(app.getHttpServer())
+      .patch('/user/2')
+      .send({ email: ' New@B.COM ' })
+      .expect(200);
+    expect(service.updateUser).toHaveBeenCalledWith(2, { email: 'new@b.com' });
+  });
+
   it('PATCH /user/:id validates the fields it gets', async () => {
     await request(app.getHttpServer())
       .patch('/user/2')

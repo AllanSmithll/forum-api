@@ -42,7 +42,7 @@ describe('AuthController', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     userService.findCredentials.mockImplementation(async (email: string) =>
-      email.toLowerCase() === user.email ? { id: user.id, password: passwordHash } : null,
+      email === user.email ? { id: user.id, password: passwordHash } : null,
     );
     userService.findUserOrNull.mockImplementation(async (id: number) =>
       id === user.id ? user : null,
@@ -93,6 +93,20 @@ describe('AuthController', () => {
       expect(userService.createUser).toHaveBeenCalledWith(body);
     });
 
+    it('normalizes the email and trims the name, but keeps the password as sent', async () => {
+      userService.createUser.mockResolvedValue({ id: 2 });
+
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ email: '  New@B.COM ', password: ' pass word1 ', name: '  Ann  ' })
+        .expect(201);
+      expect(userService.createUser).toHaveBeenCalledWith({
+        email: 'new@b.com',
+        password: ' pass word1 ',
+        name: 'Ann',
+      });
+    });
+
     it('accepts a 72-byte password', async () => {
       userService.createUser.mockResolvedValue({ id: 2 });
 
@@ -126,10 +140,16 @@ describe('AuthController', () => {
 
   describe('POST /auth/signin', () => {
     it('is public and returns a 15-minute access token', async () => {
-      const res = await signin({ email: 'A@B.com', password: 'password1' }).expect(200);
+      const res = await signin({ email: 'a@b.com', password: 'password1' }).expect(200);
 
       expect(res.body).toEqual({ accessToken: expect.any(String), expiresIn: 900 });
       expect(res.body).not.toHaveProperty('refreshToken');
+    });
+
+    it('normalizes the email before looking the user up', async () => {
+      await signin({ email: '  A@B.COM ', password: 'password1' }).expect(200);
+
+      expect(userService.findCredentials).toHaveBeenCalledWith('a@b.com');
     });
 
     it.each([

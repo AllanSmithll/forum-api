@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_PASSWORD_BYTES } from '../password.js';
+import { emailSchema } from './email.dto.js';
 
 export const passwordSchema = z
   .string()
@@ -9,7 +10,7 @@ export const passwordSchema = z
   });
 
 export const createUserSchema = z.object({
-  email: z.email(),
+  email: emailSchema,
   password: passwordSchema,
   name: z.string().trim().min(1).max(100).nullish(),
 });

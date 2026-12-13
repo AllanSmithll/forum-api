@@ -9,10 +9,6 @@ import type { UpdateUserDto } from './dto/update-user.dto.js';
 import { USER_FIELDS, type User } from './entities/user.entity.js';
 import { hashPassword } from './password.js';
 
-function normalizeEmail(email: string) {
-  return email.trim().toLowerCase();
-}
-
 @Injectable()
 export class UserService {
   constructor(private readonly prisma: PrismaService) {}
@@ -38,17 +34,16 @@ export class UserService {
   async findCredentials(
     email: string,
   ): Promise<{ id: number; password: string } | null> {
-    return this.prisma.orm.User.where({ email: normalizeEmail(email) })
+    return this.prisma.orm.User.where({ email })
       .select('id', 'password')
       .first();
   }
 
   async createUser(input: CreateUserDto): Promise<User> {
-    const email = normalizeEmail(input.email);
-    await this.assertEmailAvailable(email);
+    await this.assertEmailAvailable(input.email);
 
     return this.prisma.orm.User.select(...USER_FIELDS).create({
-      email,
+      email: input.email,
       name: input.name ?? null,
       password: await hashPassword(input.password),
     });
@@ -59,7 +54,7 @@ export class UserService {
       {};
 
     if (input.email !== undefined) {
-      data.email = normalizeEmail(input.email);
+      data.email = input.email;
       await this.assertEmailAvailable(data.email, id);
     }
     if (input.name !== undefined) {
