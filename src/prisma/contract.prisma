@@ -1,0 +1,34 @@
+// use prisma-8
+
+model User {
+  id        Int                @id @default(autoincrement())
+  email     String             @unique
+  name      String?
+  password  String
+  createdAt temporal.CreatedAt
+  updatedAt temporal.UpdatedAt
+  questions Questions[]
+  answers   Answers[]
+}
+
+model Questions {
+  id        Int                @id @default(autoincrement())
+  title     String
+  body      String
+  createdAt temporal.CreatedAt
+  updatedAt temporal.UpdatedAt
+  userId    Int
+  user      User               @relation(fields: [userId], references: [id])
+  answers   Answers[]
+}
+
+model Answers {
+  id         Int                @id @default(autoincrement())
+  body       String
+  createdAt  temporal.CreatedAt
+  updatedAt  temporal.UpdatedAt
+  userId     Int
+  questionId Int
+  user       User               @relation(fields: [userId], references: [id])
+  question   Questions          @relation(fields: [questionId], references: [id])
+}
